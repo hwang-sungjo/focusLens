@@ -13,10 +13,16 @@ import httpx
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 from ai3_delivery import DeliveryBlocked, MemoryTokens
-from local_ai import LocalAIError, LocalAIRuntime
+from local_ai import LocalAIError, LocalAIRuntime, parser
 
 
 ORIGIN = "http://127.0.0.1:12345"
+
+
+def test_cli_measure_and_resume_default_to_automatic_camera():
+    for command in ("measure", "resume"):
+        assert parser().parse_args([command]).camera is None
+        assert parser().parse_args([command, "--camera", "1"]).camera == 1
 
 
 def response(data, status=200):

@@ -302,11 +302,11 @@ class LocalAIRuntime:
         self.emit("session_ended", session_id=session, report_id=data.get("report_id"), summary=data.get("summary"))
         return data
 
-    def measure(self, minutes=0, camera_index=0, resume=False, stop_event=None, capture=None,
+    def measure(self, minutes=0, camera_index=None, resume=False, stop_event=None, capture=None,
                 confirmed_session_id=None):
         if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 0:
             raise LocalAIError("invalid_minutes")
-        if isinstance(camera_index, bool) or not isinstance(camera_index, int) or camera_index < 0:
+        if camera_index is not None and (isinstance(camera_index, bool) or not isinstance(camera_index, int) or camera_index < 0):
             raise LocalAIError("invalid_camera_index")
         if stop_event is not None and stop_event.is_set():
             raise LocalAIError("capture_cancelled_before_start")
@@ -358,7 +358,7 @@ def parser():
     for name in ("measure", "resume"):
         command = sub.add_parser(name, help="measure complete real minutes (0 means until Ctrl+C)")
         command.add_argument("--minutes", type=int, default=0)
-        command.add_argument("--camera", type=int, default=0)
+        command.add_argument("--camera", type=int, default=None, help="생략하면 macOS 내장 카메라 자동 선택")
         if name == "resume":
             command.add_argument("--confirm-session", help="confirm a session only after a lost start response")
     finish = sub.add_parser("finish", help="drain saved logs and finish the existing session")

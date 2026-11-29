@@ -57,7 +57,9 @@ async function prepareAi({ repoRoot, run, env = process.env }) {
   } catch (error) {
     throw new Error(`AI용 Python 3.11 실행 파일을 확인하세요: ${python}`, { cause: error });
   }
-  const probe = ['-B', '-c', 'import fcntl, httpx; from focuslens_ai.mediapipe_runner import FaceLandmarkerRunner'];
+  const probe = ['-B', '-c', 'import fcntl, httpx, sys; from focuslens_ai.mediapipe_runner import FaceLandmarkerRunner; '
+    + 'import importlib; importlib.import_module("AVFoundation") if sys.platform == "darwin" else None; '
+    + 'import cv2; assert cv2.__version__.startswith("4.11.")'];
   try {
     await run(python, probe, { quiet: true });
     return python;

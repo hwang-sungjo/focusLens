@@ -172,9 +172,9 @@ def main():
     parser.add_argument("--base-url", default="http://127.0.0.1:3000")
     parser.add_argument("--frontend-origin", default="http://localhost:5173")
     parser.add_argument("--state-dir", type=Path)
-    parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--camera", type=int, default=None, help="생략하면 macOS 내장 카메라 자동 선택")
     args = parser.parse_args()
-    if args.camera < 0 or not 0 < args.port <= 65535:
+    if (args.camera is not None and args.camera < 0) or not 0 < args.port <= 65535:
         parser.error("Invalid camera index or port")
     base_url = local_origin(args.base_url)
     frontend = local_origin(args.frontend_origin)

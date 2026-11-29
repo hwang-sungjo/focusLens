@@ -16,18 +16,11 @@ Python과 MediaPipe Face Landmarker로 웹캠 프레임에서 집중도 산정�
 - 얼굴 윤곽·눈·홍채 landmark, gaze/head 방향선, 수치 bar를 표시하는 실시간 디버그 화면
 - 프레임별 JSON 출력
 
-아직 구현하지 않은 범위:
-
-- 사용자별 gaze/head calibration
-- `OPEN → CLOSED → OPEN` blink event 추적
-- 장시간 눈 감김 판정
-- 1분 buffer와 `gaze/blink/head` 점수 집계
-- 실시간 파이프라인과 API 클라이언트 연결
-- 실패 전송 retry queue
-
 ## 설치
 
-검증된 실행 버전은 Python 3.11입니다.
+실행 환경은 64비트 Python 3.11입니다.
+
+macOS:
 
 ```bash
 cd ai
@@ -36,6 +29,18 @@ source .venv/bin/activate
 python --version  # Python 3.11.x인지 확인
 python -m pip install -e '.[dev]'
 ```
+
+Windows PowerShell에서는 활성화 스크립트 없이 가상환경의 Python을 직접 실행할 수 있습니다.
+
+```powershell
+cd ai
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m focuslens_ai.main --list-cameras
+.\.venv\Scripts\python.exe -m focuslens_ai.main
+```
+
+Windows ARM64는 현재 고정된 MediaPipe의 Windows x64 배포 파일 기준 검증 범위에 포함하지 않습니다.
 
 ## 실행
 
@@ -53,11 +58,41 @@ focuslens-ai
 focuslens-ai --print-values
 ```
 
-카메라 인덱스가 0이 아닌 환경에서는:
+macOS에서는 기본으로 내장 카메라를 자동 선택합니다. 아이폰 연속성 카메라나 USB 카메라가
+0번이어도 내장 카메라의 장치 종류와 고유 ID를 확인해 현재 OpenCV 번호를 찾습니다.
+내장 카메라를 찾지 못하거나 후보가 여러 개면 오류를 표시하며 다른 장치로 자동 전환하지 않습니다.
+장치 목록이 카메라를 여는 동안 바뀌면 중단하고 다시 실행하도록 안내합니다.
+
+자동 탐색은 PyObjC의 AVFoundation 바인딩을 사용합니다. OpenCV의 장치 나열 순서와
+일치하도록 `opencv-contrib-python==4.11.0.86`을 사용하며, macOS 의존성은 위 설치 명령으로
+함께 설치됩니다. 기존 환경도 `python -m pip install -e '.[dev]'`로 갱신하세요.
+
+Windows AI 단독 실행은 Media Foundation(`CAP_MSMF`)을 사용합니다. WinRT의 장치 위치 정보로
+내장 카메라를 찾고, 같은 장치 경로에 대응하는 OpenCV 번호와 연결 방식을 함께 사용합니다.
+장치 이름에 `Integrated` 같은 단어가 있다는 이유만으로 내장 카메라라고 판단하지 않습니다.
+드라이버가 내장 여부를 알려주지 않거나 내장 후보가 여러 개면 임의로 0번을 열지 않습니다.
+이때 목록을 확인한 뒤 번호를 지정합니다. 명시적 번호 선택은 WinRT 위치 조회 없이도 사용할 수 있습니다.
+
+```powershell
+.\.venv\Scripts\python.exe -m focuslens_ai.main --list-cameras
+.\.venv\Scripts\python.exe -m focuslens_ai.main --camera 0 --print-values
+```
+
+`--list-cameras`는 모델 다운로드·추론·촬영 없이 장치 이름, 번호와 내장 판별 결과를 표시합니다.
+Windows 탐색 의존성은 Windows에서 설치할 때만 추가되며 macOS에는 설치하지 않습니다.
+
+Windows 대응 범위는 `ai/`의 단독 실행 프로그램입니다. 루트 `npm start`의 Windows AI 실행,
+브라우저 세션 연결, 백엔드의 파일 잠금·큐·CLI 인증 저장소는 이번 변경에 포함하지 않습니다.
+
+다른 장치를 수동으로 선택하려면 기존처럼 번호를 지정합니다. 이 경우 내장 카메라로 제한하지 않습니다.
 
 ```bash
 focuslens-ai --camera 1
 ```
+
+macOS 웹 연동(`npm run local:ai:web`)과 CLI 측정(`npm run local:ai -- measure`)도 기본은
+내장 카메라 자동 선택입니다. 측정 시작·이어하기마다 현재 장치 목록을 다시 확인합니다.
+명시적인 수동 선택은 `npm run local:ai:web -- --camera 1`처럼 지정합니다.
 
 모듈 명령으로도 실행할 수 있습니다.
 
@@ -70,6 +105,10 @@ python -m focuslens_ai.main
 ```bash
 pytest
 ```
+
+Windows 대응은 현재 Mac에서 Windows API 모의 테스트와 기존 AI 테스트로 확인했습니다.
+Windows 네이티브 실행과 실제 카메라 입력은 아직 검증하지 않았습니다. Windows PC에서는 위 설치 후
+목록 조회, 자동 선택 또는 `--camera` 지정, 미리보기와 `--print-values`, `q`/ESC 종료와 재실행을 확인해야 합니다.
 
 ## 환경변수
 
