@@ -41,12 +41,21 @@ class WebAIRuntimeTests(unittest.TestCase):
         return WebAIRuntime(ORIGIN, self.root.name, capture=capture)
 
     def capture(self, on_minute, *, minutes, camera_index, stop_event, on_event, on_preview):
+        self.assertIsNone(camera_index)  # The default remains automatic until capture starts.
         on_event({"event": "camera_measurement_started"})
         on_preview(b"private-test-jpeg")
         on_minute(minute(1))
         self.received.set()
         stop_event.wait(5)
         return capture_stats(1)
+
+    def test_invalid_camera_indices_are_rejected_but_manual_numbers_are_supported(self):
+        for value in (-1, True, False, "0", 1.5):
+            with self.assertRaisesRegex(LocalAIError, "invalid_camera_index"):
+                WebAIRuntime(ORIGIN, self.root.name, camera_index=value)
+        manager = WebAIRuntime(ORIGIN, self.root.name, camera_index=1, capture=self.capture)
+        self.assertEqual(manager.camera_index, 1)
+        manager.close()
 
     def command(self, action, session=None, user=None):
         return self.manager.handle(user or self.user, self.token, action, session)

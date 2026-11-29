@@ -134,6 +134,14 @@ curl --fail http://localhost:3000/health
 
 아래는 CLI로 직접 측정할 때의 절차입니다. `local:ai`는 macOS 키체인을 사용합니다. 두 실행 경로 모두 기존 AI의 카메라·3초 보정·1분 집계를 재사용하고 SQLite 큐를 통해 로그 v2를 전송합니다.
 
+macOS의 카메라는 기본으로 내장 장치를 자동 선택합니다. 아이폰이나 USB 카메라가 0번이어도
+내장 장치의 종류와 고유 ID로 현재 번호를 찾습니다. 내장 카메라가 없거나 후보가 여러 개면
+오류를 표시하며 아이폰으로 자동 대체하지 않습니다. 측정 시작·이어하기마다 다시 탐색합니다.
+수동 선택은 `npm run local:ai:web -- --camera 1` 또는
+`npm run local:ai -- measure --camera 1`로 지정하며 이 경우 지정 번호를 그대로 사용합니다.
+기존 Python 환경은 해당 실행 파일로 `-m pip install -e './ai[dev]'`를 다시 실행해
+AVFoundation 탐색 의존성과 고정된 OpenCV 버전을 설치합니다. 이 기능은 Windows 지원을 추가하지 않습니다.
+
 ```bash
 # 최초 한 번 설치
 python3.11 -m venv .local/ai-venv

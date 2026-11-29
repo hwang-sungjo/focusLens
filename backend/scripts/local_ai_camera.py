@@ -16,6 +16,7 @@ from time import monotonic_ns, time_ns
 
 from ai2_scoring import AI_ROOT, Calibration, InsufficientCalibrationSamples, ScoredMinute, timestamp
 from focuslens_ai.config import DEFAULT_CONFIG
+from focuslens_ai.camera_devices import CameraSelectionError, select_camera, validate_camera_index
 from local_ai import LocalAIError
 
 
@@ -197,16 +198,21 @@ def _camera_step(browser, code):
         raise
 
 
-def collect_camera(on_minute, minutes=0, camera_index=0, stop_event=None,
+def collect_camera(on_minute, minutes=0, camera_index=None, stop_event=None,
                    on_event=lambda _event: None, on_preview=None, retry_calibration=False):
     """Collect real webcam data; caller controls signals and owns the outbox."""
-    if isinstance(camera_index, bool) or not isinstance(camera_index, int) or camera_index < 0:
-        raise ValueError("camera_index must be a nonnegative integer")
+    validate_camera_index(camera_index)
     collector = ContinuousMinutes(
         (time_ns() - monotonic_ns()) // 1_000_000, on_minute, on_event, minutes, retry_calibration,
     )
     if stop_event is not None and stop_event.is_set():
         return collector.finish()
+    try:
+        selected = select_camera(camera_index)
+    except CameraSelectionError as error:
+        raise LocalAIError(error.code) from None
+    camera_index = selected.index
+    on_event({"event": "camera_selected", "camera_index": camera_index, "camera_name": selected.name})
     # Heavy camera imports stay lazy so status/login, cancelled capture and pure
     # aggregation tests do not initialize a camera or MediaPipe.
     browser = on_preview is not None
@@ -224,7 +230,8 @@ def collect_camera(on_minute, minutes=0, camera_index=0, stop_event=None,
         with landmarker as runner:
             if browser:
                 runner = _PreviewRunner(runner, on_preview)
-            pipeline = WebcamPipeline(runner, DEFAULT_CONFIG, camera_index=camera_index, preview=False)
+            pipeline = WebcamPipeline(runner, DEFAULT_CONFIG, camera_index=camera_index, preview=False,
+                                      selected_camera=selected)
 
             def on_measurement(frame):
                 if stop_event is not None and stop_event.is_set():
@@ -235,6 +242,8 @@ def collect_camera(on_minute, minutes=0, camera_index=0, stop_event=None,
 
             try:
                 pipeline.run(on_measurement)
+            except CameraSelectionError as error:
+                raise LocalAIError(error.code) from None
             except RuntimeError as error:
                 if browser and str(error) == f"카메라 {camera_index}번을 열 수 없습니다.":
                     raise LocalAIError("camera_open_failed") from None

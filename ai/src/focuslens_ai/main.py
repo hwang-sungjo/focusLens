@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from .camera import WebcamPipeline
+from .camera_devices import CameraSelectionError, camera_devices
 from .config import DEFAULT_CONFIG
 from .mediapipe_runner import FaceLandmarkerRunner
 from .model_store import ensure_model
@@ -15,7 +16,8 @@ from .models import FrameMeasurement
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="FocusLens 웹캠 feature 측정 도구")
-    parser.add_argument("--camera", type=int, default=0, help="OpenCV 카메라 인덱스")
+    parser.add_argument("--camera", type=int, default=None, help="생략하면 내장 카메라 자동 선택, 지정하면 OpenCV 번호")
+    parser.add_argument("--list-cameras", action="store_true", help="카메라 목록과 번호를 표시하고 종료합니다")
     parser.add_argument(
         "--model",
         type=Path,
@@ -29,6 +31,20 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     args = build_parser().parse_args()
+    if args.camera is not None and args.camera < 0:
+        raise SystemExit("카메라 번호는 0 이상이어야 합니다.")
+    if args.list_cameras:
+        try:
+            devices = camera_devices()
+        except CameraSelectionError as error:
+            raise SystemExit(str(error)) from None
+        if not devices:
+            print("사용 가능한 카메라가 없습니다.")
+        for index, device in enumerate(devices):
+            kind = "내장" if device.is_builtin is True else "외부" if device.is_builtin is False else "내장 여부 확인 불가"
+            number = device.index if device.index is not None else index
+            print(f"{number}: {device.name} ({kind})")
+        return
     model_path = ensure_model(args.model)
     config = replace(DEFAULT_CONFIG, model_path=model_path)
 
@@ -47,6 +63,8 @@ def main() -> None:
         )
         try:
             pipeline.run(handle_measurement)
+        except CameraSelectionError as error:
+            raise SystemExit(str(error)) from None
         except KeyboardInterrupt:
             pipeline.stop()
 

@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from local_ai import LocalAIError
 from local_ai_camera import ContinuousMinutes, _camera_lease, _PreviewRunner, collect_camera
 from focuslens_ai.models import FrameMeasurement
+from focuslens_ai.camera_devices import CameraSelection, CameraSelectionError
 
 
 def frame(ms, **changes):
@@ -47,13 +48,34 @@ class ContinuousCameraTests(unittest.TestCase):
                 patch("focuslens_ai.camera.WebcamPipeline") as pipeline:
             model.side_effect = OSError("private model path")
             with self.assertRaisesRegex(LocalAIError, "^model_unavailable$"):
-                collect_camera(self.fail, on_preview=self.fail)
+                collect_camera(self.fail, camera_index=0, on_preview=self.fail)
             model.side_effect = None
             for message, code in [("카메라 0번을 열 수 없습니다.", "camera_open_failed"),
                                   ("웹캠 프레임을 읽지 못했습니다.", "camera_read_failed")]:
                 pipeline.return_value.run.side_effect = RuntimeError(message)
                 with self.assertRaisesRegex(LocalAIError, f"^{code}$"):
-                    collect_camera(self.fail, on_preview=self.fail)
+                    collect_camera(self.fail, camera_index=0, on_preview=self.fail)
+
+    def test_auto_selection_is_passed_to_pipeline_and_lease_as_resolved_index(self):
+        selected = CameraSelection(1, "builtin-test-id", "Built-in Camera")
+        with tempfile.TemporaryDirectory() as tmp, patch("local_ai_camera.AI_ROOT", Path(tmp) / "ai"), \
+                patch("local_ai_camera.select_camera", return_value=selected) as select, \
+                patch("local_ai_camera._camera_lease") as lease, \
+                patch("focuslens_ai.model_store.ensure_model"), \
+                patch("focuslens_ai.mediapipe_runner.FaceLandmarkerRunner"), \
+                patch("focuslens_ai.camera.WebcamPipeline") as pipeline:
+            collect_camera(self.fail)
+        select.assert_called_once_with(None)
+        lease.assert_called_once_with(1)
+        self.assertEqual(pipeline.call_args.kwargs["camera_index"], 1)
+        self.assertIs(pipeline.call_args.kwargs["selected_camera"], selected)
+
+    def test_discovery_failure_has_a_specific_browser_error_and_never_opens_pipeline(self):
+        with patch("local_ai_camera.select_camera", side_effect=CameraSelectionError("builtin_camera_not_found", "missing")), \
+                patch("focuslens_ai.camera.WebcamPipeline") as pipeline:
+            with self.assertRaisesRegex(LocalAIError, "^builtin_camera_not_found$"):
+                collect_camera(self.fail, on_preview=self.fail)
+        pipeline.assert_not_called()
 
     def test_cli_and_web_capture_cannot_acquire_the_same_camera(self):
         with tempfile.TemporaryDirectory() as tmp, patch("local_ai_camera.AI_ROOT", Path(tmp) / "ai"):
@@ -222,7 +244,8 @@ class ContinuousCameraTests(unittest.TestCase):
     def test_already_stopped_capture_never_initializes_camera_dependencies(self):
         event = threading.Event()
         event.set()
-        stats = collect_camera(lambda _result: self.fail("must not emit"), stop_event=event)
+        with patch("local_ai_camera.select_camera", side_effect=AssertionError("must not discover")):
+            stats = collect_camera(lambda _result: self.fail("must not emit"), stop_event=event)
         self.assertEqual(stats["completed_windows"], 0)
         self.assertFalse(stats["partial_minute_discarded"])
 

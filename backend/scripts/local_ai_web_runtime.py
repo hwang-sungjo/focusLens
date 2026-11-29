@@ -92,11 +92,11 @@ def _snapshot(runtime=None, capture=None):
 
 
 class WebAIRuntime:
-    def __init__(self, base_url, state_root=None, camera_index=0, capture=None):
+    def __init__(self, base_url, state_root=None, camera_index=None, capture=None):
         self.origin = local_origin(base_url)
         self.directory = Path(state_root or ROOT / ".local" / "ai-web") / hashlib.sha256(
             self.origin.encode()).hexdigest()[:16]
-        if isinstance(camera_index, bool) or not isinstance(camera_index, int) or camera_index < 0:
+        if camera_index is not None and (isinstance(camera_index, bool) or not isinstance(camera_index, int) or camera_index < 0):
             raise LocalAIError("invalid_camera_index")
         self.camera_index = camera_index
         self.capture = capture
