@@ -62,7 +62,11 @@ class WebcamPipeline:
                 if now - last_inference_at >= interval_seconds:
                     timestamp_ms = int(now * 1_000)
                     latest_result = self._runner.detect(frame, timestamp_ms)
-                    latest = extract_frame_measurement(latest_result, timestamp_ms, self._config.blink)
+                    height, width = frame.shape[:2]
+                    latest = extract_frame_measurement(
+                        latest_result, timestamp_ms, self._config.blink,
+                        image_size=(width, height),
+                    )
                     on_measurement(latest)
                     last_inference_at = now
 

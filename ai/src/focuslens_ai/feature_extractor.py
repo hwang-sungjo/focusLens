@@ -21,13 +21,15 @@ def extract_frame_measurement(
     result: Any,
     timestamp_ms: int,
     blink_config: BlinkConfig | None = None,
+    *,
+    image_size: tuple[int, int] | None = None,
 ) -> FrameMeasurement:
     if not result.face_landmarks:
         return FrameMeasurement(timestamp_ms=timestamp_ms, face_detected=False)
 
     blink_config = blink_config or BlinkConfig()
     landmarks = result.face_landmarks[0]
-    gaze = extract_gaze(landmarks)
+    gaze = extract_gaze(landmarks, image_size=image_size)
     matrix = result.facial_transformation_matrixes[0] if result.facial_transformation_matrixes else None
     head_pose = extract_head_pose(matrix)
     eye_blink_left = _blendshape_score(result, "eyeBlinkLeft")
