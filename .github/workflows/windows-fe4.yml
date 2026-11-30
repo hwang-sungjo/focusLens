@@ -37,17 +37,19 @@ jobs:
             throw 'Alpine root filesystem checksum mismatch'
           }
           wsl --import FocusLensDocker (Join-Path $env:RUNNER_TEMP 'focuslens-wsl') $rootfs --version 2
-          Start-Process wsl.exe -WindowStyle Hidden -ArgumentList '-d','FocusLensDocker','--','sleep','infinity'
           wsl -d FocusLensDocker -u root -- apk add --no-cache --repository https://dl-cdn.alpinelinux.org/alpine/v3.22/community docker
-          wsl -d FocusLensDocker -u root -- sh -c 'nohup dockerd --tls=false --host=unix:///var/run/docker.sock --host=tcp://127.0.0.1:2375 > /tmp/focuslens-dockerd.log 2>&1 < /dev/null &'
+          $errors = Join-Path $env:RUNNER_TEMP 'dockerd-errors.txt'
+          $daemon = Start-Process wsl.exe -WindowStyle Hidden -PassThru -RedirectStandardError $errors -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'dockerd-output.txt') -ArgumentList '-d','FocusLensDocker','-u','root','--exec','dockerd','--tls=false','--host=unix:///var/run/docker.sock','--host=tcp://127.0.0.1:2375'
           $PSNativeCommandUseErrorActionPreference = $false
           for ($i = 0; $i -lt 45; $i++) {
+            if ($daemon.HasExited) { break }
             $engine = docker.exe info --format '{{.OSType}}' 2>$null
             if ($LASTEXITCODE -eq 0 -and $engine -eq 'linux') { break }
             Start-Sleep -Seconds 2
           }
           if ($engine -ne 'linux') {
-            wsl -d FocusLensDocker -- tail -50 /tmp/focuslens-dockerd.log
+            Get-Content -Tail 50 $errors
+            docker.exe version
             throw 'Windows cannot reach the Linux engine on loopback'
           }
           docker.exe compose version
