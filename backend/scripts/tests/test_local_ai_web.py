@@ -1,7 +1,10 @@
 import base64
 import json
+import socket
+import subprocess
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 from uuid import uuid4
@@ -10,6 +13,36 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from local_ai_web import create_server
+
+
+class BridgeShutdownTests(unittest.TestCase):
+    def test_parent_pipe_eof_stops_the_running_bridge(self):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        script = Path(__file__).resolve().parents[1] / "local_ai_web.py"
+        with subprocess.Popen([sys.executable, "-B", str(script), "--port", str(port),
+                               "--stop-on-stdin-close"], stdin=subprocess.PIPE) as child:
+            try:
+                deadline = time.monotonic() + 15
+                with httpx.Client(trust_env=False, timeout=1) as client:
+                    while True:
+                        self.assertIsNone(child.poll(), "bridge exited before the parent closed its pipe")
+                        try:
+                            response = client.get(f"http://127.0.0.1:{port}/status",
+                                                  headers={"Origin": "http://localhost:5173"})
+                            self.assertEqual(response.status_code, 401)
+                            self.assertEqual(response.json()["error"], "authentication_required")
+                            break
+                        except httpx.ConnectError:
+                            if time.monotonic() >= deadline:
+                                self.fail("bridge did not start")
+                            time.sleep(0.1)
+                child.stdin.close()
+                self.assertEqual(child.wait(timeout=5), 0)
+            finally:
+                if child.poll() is None:
+                    child.kill()
 
 
 class Manager:

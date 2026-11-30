@@ -4,13 +4,13 @@ FocusLens는 사용자의 집중 세션과 집중도 데이터를 기록·분석
 
 ## 로컬에서 실행
 
-Node.js 22.x(22.13 이상)를 설치하고 Docker Desktop을 켠다. Mac에서 웹캠으로 집중도를 측정하려면 Python 3.11도 준비한다. VS Code로 `focusLens` 폴더를 열고 **터미널 → 새 터미널**에서 실행한다.
+Node.js 22.x(22.13 이상), Docker Desktop, Python 3.11을 준비한다. Windows x64에서는 x64 Python과 Docker의 Linux 컨테이너를 사용한다. VS Code로 `focusLens` 폴더를 열고 **터미널 → 새 터미널**에서 실행한다.
 
 ```sh
 npm start
 ```
 
-터미널에 준비 완료 안내가 나오면 [FocusLens 로그인 화면](http://localhost:5173/login)을 연다. 첫 실행은 필요한 의존성을 설치하므로 시간이 걸릴 수 있다. Mac에서는 로컬 AI도 함께 실행된다. Windows에서는 웹과 백엔드가 실행되며 터미널에 카메라 측정 제한이 표시된다. 같은 터미널에서 `Ctrl+C`를 누르면 이번에 시작한 서비스를 종료한다. 계정과 학습 기록은 다음 실행에도 유지된다. [테스트 계정과 카메라 사용법](docs/frontend-handoff.md)
+실행기가 웹·백엔드·로컬 AI를 준비한다. 첫 실행은 필요한 의존성을 설치하므로 시간이 걸릴 수 있다. 준비 완료 안내가 나오면 [로그인 화면](http://localhost:5173/login)을 열고 **학습 세션 → 세션 시작**으로 카메라 측정을 시작한다. 세션을 마친 뒤 같은 터미널에서 `Ctrl+C`를 누르면 이번에 시작한 서비스를 종료한다. 계정과 학습 기록은 다음 실행에도 유지된다. [Windows 검증 순서와 카메라 사용법](docs/frontend-handoff.md#51-windows-x64에서-통합-실행-확인)
 
 ## 구현 현황
 

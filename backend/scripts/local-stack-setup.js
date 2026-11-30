@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { defaultAiPython } = require('./local-ai-python');
+const { managedAiPython } = require('./local-ai-python');
 
 function frontendInstalled(frontend) {
   const expected = JSON.parse(fs.readFileSync(path.join(frontend, 'package-lock.json'), 'utf8'));
@@ -36,30 +36,67 @@ async function prepareFrontend({ repoRoot, run }) {
   }
 }
 
-async function prepareAi({ repoRoot, run, env = process.env }) {
+function dependencyProbe(platform) {
+  const imports = [
+    'import cv2, httpx',
+    'from focuslens_ai.mediapipe_runner import FaceLandmarkerRunner',
+    'assert cv2.__version__.startswith("4.11.")',
+  ];
+  if (platform === 'win32') {
+    imports.push('from cv2_enumerate_cameras import enumerate_cameras',
+      'from winrt.runtime import ApartmentType, init_apartment, uninit_apartment',
+      'from winrt.windows.devices.enumeration import DeviceClass, DeviceInformation, Panel',
+      'import winrt.windows.foundation, winrt.windows.foundation.collections');
+  } else if (platform === 'darwin') {
+    imports.push('import AVFoundation');
+  }
+  return ['-B', '-c', imports.join('\n')];
+}
+
+async function venvCommand(repoRoot, windows, run, checkVersion) {
+  if (!windows) {
+    const bundled = path.join(repoRoot, '.local', 'python-3.11', 'bin', 'python3.11');
+    return [fs.existsSync(bundled) ? bundled : 'python3.11'];
+  }
+  // The Windows launcher can select 3.11 even when another Python is the PATH default.
+  let lastError;
+  for (const [file, ...prefix] of [['py', '-3.11'], ['python']]) {
+    try {
+      await run(file, [...prefix, ...checkVersion], { quiet: true });
+      return [file, ...prefix];
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw new Error('Windows x64 Python 3.11을 설치하거나 FOCUSLENS_AI_PYTHON에 실행 파일을 지정해 주세요.',
+    { cause: lastError });
+}
+
+async function prepareAi({ repoRoot, run, env = process.env, platform = process.platform }) {
   const configured = env.FOCUSLENS_AI_PYTHON || env.AI3_PYTHON || env.AI2_PYTHON;
   const venv = path.join(repoRoot, '.local', 'ai-venv');
-  const managedPython = path.join(venv, 'bin', 'python');
-  let python = configured || defaultAiPython(repoRoot);
-  if (!configured && python !== managedPython) {
-    const bundled = path.join(repoRoot, '.local', 'python-3.11', 'bin', 'python3.11');
-    const base = fs.existsSync(bundled) ? bundled : python;
+  const managedPython = managedAiPython(repoRoot, platform);
+  const python = configured || managedPython;
+  const windows = platform === 'win32';
+  const requirement = windows ? 'Windows x64 Python 3.11' : 'Python 3.11';
+  const condition = 'sys.version_info[:2] == (3, 11)'
+    + (windows ? ' and sysconfig.get_platform() == "win-amd64"' : '');
+  const checkVersion = ['-c', `import sys, sysconfig; sys.exit(0 if ${condition} else 1)`];
+  if (!configured && !fs.statSync(managedPython, { throwIfNoEntry: false })?.isFile()) {
+    const [base, ...prefix] = await venvCommand(repoRoot, windows, run, checkVersion);
     console.log('프로젝트에 Python 3.11 가상환경을 만듭니다.');
     try {
-      await run(base, ['-m', 'venv', venv]);
+      await run(base, [...prefix, '-m', 'venv', venv]);
     } catch (error) {
-      throw new Error('AI 가상환경을 만들 수 없습니다. Python 3.11 및 venv 설치를 확인하세요.', { cause: error });
+      throw new Error(`AI 가상환경을 만들 수 없습니다. ${requirement} 및 venv 설치를 확인하세요.`, { cause: error });
     }
-    python = managedPython;
   }
   try {
-    await run(python, ['-c', 'import sys; sys.exit(sys.version_info[:2] != (3, 11))'], { quiet: true });
+    await run(python, checkVersion, { quiet: true });
   } catch (error) {
-    throw new Error(`AI용 Python 3.11 실행 파일을 확인하세요: ${python}`, { cause: error });
+    throw new Error(`AI용 ${requirement} 실행 파일을 확인하세요: ${python}`, { cause: error });
   }
-  const probe = ['-B', '-c', 'import fcntl, httpx, sys; from focuslens_ai.mediapipe_runner import FaceLandmarkerRunner; '
-    + 'import importlib; importlib.import_module("AVFoundation") if sys.platform == "darwin" else None; '
-    + 'import cv2; assert cv2.__version__.startswith("4.11.")'];
+  const probe = dependencyProbe(platform);
   try {
     await run(python, probe, { quiet: true });
     return python;

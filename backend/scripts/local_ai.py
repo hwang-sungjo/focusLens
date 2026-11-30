@@ -1,6 +1,5 @@
 """Standalone local camera/session adapter; credentials stay in macOS Keychain."""
 import argparse
-import fcntl
 import getpass
 import hashlib
 import json
@@ -15,6 +14,7 @@ import httpx
 
 from ai3_delivery import DeliveryBlocked, DeliveryClient, response_data
 from ai3_keychain import KeychainTokens
+from local_file_lock import ExclusiveFileLock
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -93,13 +93,7 @@ class LocalAIRuntime:
         self.directory = Path(state_dir or ROOT / ".local" / "ai" / origin_hash[:16]).resolve()
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.file = self.directory / "session.json"
-        self._lock = (self.directory / "runtime.lock").open("a")
-        os.chmod(self.directory / "runtime.lock", 0o600)
-        try:
-            fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            self._lock.close()
-            raise LocalAIError("runtime_in_use") from None
+        self._lock = ExclusiveFileLock(self.directory / "runtime.lock", LocalAIError("runtime_in_use"))
         self._tokens = tokens
         self._http = http
         self._owns_http = http is None
@@ -177,9 +171,7 @@ class LocalAIRuntime:
         if getattr(self, "_owns_http", False) and getattr(self, "_http", None) is not None:
             self._http.close()
             self._http = None
-        if not self._lock.closed:
-            fcntl.flock(self._lock, fcntl.LOCK_UN)
-            self._lock.close()
+        self._lock.close()
 
     def __enter__(self):
         return self

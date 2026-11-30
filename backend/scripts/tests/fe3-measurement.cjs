@@ -15,11 +15,13 @@ async function startCompanion(mode, recoveryProxyOrigin) {
     env.LOCAL_VERIFY_URL = recoveryProxyOrigin;
     args.push('--recovery');
   }
-  const child = spawn(python, args, { env, stdio: ['ignore', 'pipe', 'ignore'] });
+  const child = spawn(python, args, { env, stdio: ['pipe', 'pipe', 'ignore'] });
   const closed = new Promise(resolve => child.once('close', resolve));
   const lines = readline.createInterface({ input: child.stdout });
   async function stop() {
-    if (child.exitCode === null && !child.signalCode) child.kill('SIGTERM');
+    // Windows terminates the process for SIGTERM. Close the private pipe so
+    // Python can release the camera and write the final SQLite evidence.
+    child.stdin.end();
     const deadline = setTimeout(() => child.kill('SIGKILL'), 15_000);
     try { return await closed; }
     finally { clearTimeout(deadline); lines.close(); }

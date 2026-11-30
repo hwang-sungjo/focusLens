@@ -7,7 +7,6 @@ cannot race another worker using the same queue.
 One capture thread may enqueue while one delivery worker performs HTTP requests.
 Stop and join workers before closing the client.
 """
-import fcntl
 import hashlib
 import json
 import math
@@ -22,6 +21,7 @@ from pathlib import Path
 from uuid import UUID
 
 import httpx
+from local_file_lock import ExclusiveFileLock
 
 
 RETRYABLE_STATUSES = {408, 429, 500, 502, 503, 504}
@@ -116,20 +116,14 @@ class DeliveryClient:
         # committed while delivery waits on HTTP, secure storage or backoff.
         self._delivery_mutex = threading.RLock()
         self._owns_http = http is None
-        self.http = http or httpx.Client(timeout=10, follow_redirects=False)
         path = Path(queue_path)
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        fd = os.open(str(path) + ".lock", os.O_CREAT | os.O_RDWR, 0o600)
-        self._lock = os.fdopen(fd, "a")
-        try:
-            fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            self._lock.close()
-            if self._owns_http:
-                self.http.close()
-            raise DeliveryBlocked("queue_in_use") from None
+        self._lock = ExclusiveFileLock(str(path) + ".lock", DeliveryBlocked("queue_in_use"))
+        self.http = http
         self.db = None
         try:
+            if self._owns_http:
+                self.http = httpx.Client(timeout=10, follow_redirects=False)
             fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
             os.close(fd)
             self.db = sqlite3.connect(path, check_same_thread=False)
@@ -165,10 +159,8 @@ class DeliveryClient:
         if self.db is not None:
             self.db.close()
             self.db = None
-        if not self._lock.closed:
-            fcntl.flock(self._lock, fcntl.LOCK_UN)
-            self._lock.close()
-        if self._owns_http:
+        self._lock.close()
+        if self._owns_http and self.http is not None:
             self.http.close()
 
     def __enter__(self):

@@ -8,7 +8,6 @@ without manufacturing samples for the missing time. No partial window is sent.
 """
 from __future__ import annotations
 
-import fcntl
 import os
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,22 +17,17 @@ from ai2_scoring import AI_ROOT, Calibration, InsufficientCalibrationSamples, Sc
 from focuslens_ai.config import DEFAULT_CONFIG
 from focuslens_ai.camera_devices import CameraSelectionError, select_camera, validate_camera_index
 from local_ai import LocalAIError
+from local_file_lock import ExclusiveFileLock
 
 
 WINDOW_MS = DEFAULT_CONFIG.aggregation.interval_ms
 
 
-@contextmanager
 def _camera_lease(index):
     # The CLI and the browser adapter may have separate queues but share a device.
     directory = AI_ROOT.parent / ".local" / "ai"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (directory / f"camera-{index}.lock").open("a") as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise LocalAIError("camera_in_use") from None
-        yield
+    return ExclusiveFileLock(directory / f"camera-{index}.lock", LocalAIError("camera_in_use"))
 
 
 class _PreviewRunner:

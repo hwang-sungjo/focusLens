@@ -1,10 +1,12 @@
 import json
+import os
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
@@ -197,16 +199,17 @@ class LocalRuntimeTests(unittest.TestCase):
                              lambda: self.login(runtime))
             self.assertEqual(self.tokens.get(), tokens)
             self.assertEqual(runtime.file.read_bytes(), saved)
-            for file in self.directory.iterdir():
-                if file.is_file():
-                    content = file.read_bytes()
-                    for secret in ("private-password", "private-issued-access", "private-issued-refresh"):
-                        self.assertNotIn(secret.encode(), content)
-            self.assertEqual(runtime.file.stat().st_mode & 0o777, 0o600)
+            if os.name == "posix":  # Windows file access follows the directory ACL.
+                self.assertEqual(runtime.file.stat().st_mode & 0o777, 0o600)
+        for file in self.directory.iterdir():
+            if file.is_file():
+                content = file.read_bytes()
+                for secret in ("private-password", "private-issued-access", "private-issued-refresh"):
+                    self.assertNotIn(secret.encode(), content)
         self.assert_code(LocalAIError, "invalid_local_state",
                          lambda: self.runtime(base_url="http://127.0.0.1:12346"))
         self.assertEqual((self.directory / "session.json").read_bytes(), saved)
-        with sqlite3.connect(self.directory / "outbox.sqlite3") as queue:
+        with closing(sqlite3.connect(self.directory / "outbox.sqlite3")) as queue, queue:
             queue.execute("UPDATE delivery_metadata SET value=? WHERE name='local_ai_user'", (str(uuid4()),))
         with self.runtime() as reopened:
             self.assert_code(LocalAIError, "queue_account_or_origin_mismatch", lambda: reopened.client)
@@ -226,7 +229,7 @@ class LocalRuntimeTests(unittest.TestCase):
             payloads = [row["payload"] for row in records]
             self.assertEqual(len(payloads), 2)
             self.assertTrue(all(row["status"] == "pending" for row in records))
-            with sqlite3.connect(self.directory / "outbox.sqlite3") as reader:
+            with closing(sqlite3.connect(self.directory / "outbox.sqlite3")) as reader:
                 self.assertEqual(reader.execute("SELECT count(*) FROM outbox").fetchone()[0], 2)
             self.assertEqual(self.backend.end_calls, 0)
         self.backend.log_status = 200
@@ -288,7 +291,7 @@ except LocalAIError as error:
             try:
                 self.assertTrue(completed.wait(2), "camera persistence must not wait for network delivery")
                 self.assertNotIn("error", outcome)
-                with sqlite3.connect(self.directory / "outbox.sqlite3") as reader:
+                with closing(sqlite3.connect(self.directory / "outbox.sqlite3")) as reader:
                     self.assertEqual(reader.execute("SELECT count(*) FROM outbox").fetchone()[0], 2)
                 self.assertFalse(self.backend.release.is_set())
             finally:

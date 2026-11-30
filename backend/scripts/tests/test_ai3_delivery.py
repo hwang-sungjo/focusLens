@@ -5,6 +5,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from pathlib import Path
@@ -96,7 +97,7 @@ class DeliveryTests(unittest.TestCase):
             self.assertNotIn("error", capture)
             self.assertFalse(sent.is_set(), "HTTP remains blocked after the camera commit")
             # A separate connection sees the completed commit before delivery resumes.
-            with sqlite3.connect(self.path) as reader:
+            with closing(sqlite3.connect(self.path)) as reader:
                 count = reader.execute("SELECT count(*) FROM outbox WHERE session_id=?", (SESSION,)).fetchone()[0]
             self.assertEqual(count, 2)
         finally:
@@ -133,7 +134,7 @@ class DeliveryTests(unittest.TestCase):
             self.assertIsInstance(capture.get("error"), DeliveryBlocked)
             self.assertEqual(capture["error"].code, "session_closing")
             self.assertFalse(finished.is_set())
-            with sqlite3.connect(self.path) as reader:
+            with closing(sqlite3.connect(self.path)) as reader:
                 state = reader.execute("SELECT status FROM delivery_sessions WHERE session_id=?", (SESSION,)).fetchone()[0]
                 count = reader.execute("SELECT count(*) FROM outbox WHERE session_id=?", (SESSION,)).fetchone()[0]
             self.assertEqual(state, "closing")
@@ -449,7 +450,8 @@ class DeliveryTests(unittest.TestCase):
         client.drain(SESSION)
         self.assertNotIn("secret-access", repr(self.tokens))
         client.close()
-        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+        if os.name == "posix":
+            self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
         for path in self.path.parent.iterdir():
             contents = path.read_bytes()
             self.assertNotIn(b"secret-access", contents)

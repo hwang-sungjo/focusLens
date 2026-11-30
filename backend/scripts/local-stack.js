@@ -1,6 +1,7 @@
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
+const { parseArgs } = require('node:util');
 const { ensureLocalEnv } = require('./local-env');
 const { composeArgs, upArgs } = require('./local-up');
 const { probeAi, probeBackend, probeFrontend } = require('./local-stack-probes');
@@ -20,10 +21,10 @@ function localUrl(value) {
 }
 
 // POSIX child process groups let us also stop workers spawned by Vite, pip or npm.
-function launch(file, args, { env = process.env, cwd = repoRoot, quiet = false, capture = false } = {}) {
+function launch(file, args, { env = process.env, cwd = repoRoot, quiet = false, capture = false, stopOnEof = false } = {}) {
   const child = spawn(file, args, {
     cwd, env, detached: !windows, windowsHide: true,
-    stdio: ['ignore', capture || quiet ? 'pipe' : 'inherit', quiet ? 'pipe' : 'inherit'],
+    stdio: [stopOnEof ? 'pipe' : 'ignore', capture || quiet ? 'pipe' : 'inherit', quiet ? 'pipe' : 'inherit'],
   });
   let output = '';
   if (child.stdout) child.stdout.on('data', chunk => { output = (output + chunk).slice(-65536); });
@@ -37,6 +38,11 @@ function launch(file, args, { env = process.env, cwd = repoRoot, quiet = false, 
   });
   function kill(signal) {
     if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+    // On Windows child.kill('SIGTERM') terminates Python without running cleanup.
+    if (stopOnEof && signal !== 'SIGKILL') {
+      child.stdin.end();
+      return;
+    }
     try {
       if (windows) child.kill(signal);
       else process.kill(-child.pid, signal);
@@ -48,6 +54,10 @@ function launch(file, args, { env = process.env, cwd = repoRoot, quiet = false, 
 }
 
 async function main() {
+  const { values: { camera } } = parseArgs({ options: { camera: { type: 'string' } } });
+  if (camera !== undefined && (!/^\d+$/.test(camera) || !Number.isSafeInteger(Number(camera)))) {
+    throw new Error('--camera에는 0 이상의 카메라 번호를 입력해 주세요.');
+  }
   const frontend = localUrl(process.env.LOCAL_CORS_ORIGIN || 'http://localhost:5173');
   const apiPort = process.env.LOCAL_API_PORT || '3000';
   const api = localUrl(`http://127.0.0.1:${apiPort}`);
@@ -55,6 +65,7 @@ async function main() {
   const loginUrl = frontend.origin + '/login';
   const release = await acquireLauncher(repoRoot);
   if (!release) {
+    if (camera !== undefined) throw new Error('카메라 번호를 바꾸려면 실행 중인 npm start를 종료하고 다시 실행해 주세요.');
     console.log(`이 저장소에서 npm start가 이미 실행 중입니다. 기존 터미널을 확인하세요. ${loginUrl}`);
     return;
   }
@@ -99,11 +110,13 @@ async function main() {
   const components = [
     { name: '백엔드', url: api.origin, probe: () => probeBackend(api.origin) },
     { name: '프런트엔드', url: frontend.origin, probe: () => probeFrontend(frontend.origin) },
+    { name: 'AI', url: ai.origin, probe: () => probeAi(ai.origin, frontend.origin) },
   ];
-  if (!windows) components.push({ name: 'AI', url: ai.origin, probe: () => probeAi(ai.origin, frontend.origin) });
   try {
-    if (windows) console.log('Windows에서는 백엔드와 웹 화면을 실행합니다. 카메라 AI는 macOS에서 사용할 수 있습니다.');
     const states = await Promise.all(components.map(c => c.probe()));
+    if (camera !== undefined && states[2] === 'compatible') {
+      throw new Error('카메라 번호를 적용하려면 기존 AI 서비스를 종료하고 다시 실행해 주세요.');
+    }
     for (const [i, state] of states.entries()) {
       const { name, url } = components[i];
       if (state === 'conflict') throw new Error(`${name} 주소 ${url}의 포트를 사용 중입니다. 해당 프로그램을 확인해 주세요.`);
@@ -135,7 +148,9 @@ async function main() {
       await run('docker', compose(upArgs), { env: composeEnv });
     }
     if (needAi) serve('AI', python, ['-B', path.join(__dirname, 'local_ai_web.py'),
-      '--port', ai.port || '80', '--base-url', api.origin, '--frontend-origin', frontend.origin]);
+      '--port', ai.port || '80', '--base-url', api.origin, '--frontend-origin', frontend.origin,
+      ...(camera === undefined ? [] : ['--camera', camera]),
+      ...(windows ? ['--stop-on-stdin-close'] : [])], { stopOnEof: windows });
     if (needFrontend) {
       const cwd = path.join(repoRoot, 'frontend');
       serve('프런트엔드', process.execPath, [path.join(cwd, 'node_modules/vite/bin/vite.js'),

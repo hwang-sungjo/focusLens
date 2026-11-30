@@ -5,10 +5,10 @@ from pathlib import Path
 import signal
 import sqlite3
 import sys
-from threading import Event
+from threading import Event, Thread
 from time import monotonic_ns, time_ns
 
-from local_ai_web import create_server
+from local_ai_web import create_server, stop_on_parent_exit
 from local_ai_web_runtime import WebAIRuntime
 from local_ai import atomic_json
 
@@ -112,6 +112,8 @@ def main():
     server = create_server("127.0.0.1", 0, os.environ["LOCAL_VERIFY_URL"],
                            os.environ["LOCAL_FRONTEND_ORIGIN"], manager)
     done = Event()
+
+    Thread(target=stop_on_parent_exit, args=(done,), daemon=True).start()
     for name in (signal.SIGINT, signal.SIGTERM):
         signal.signal(name, lambda *_: done.set())
     try:

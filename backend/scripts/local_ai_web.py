@@ -2,8 +2,11 @@
 import argparse
 import base64
 import json
+import os
 import re
 import signal
+import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import UUID
@@ -165,6 +168,16 @@ def create_server(host, port, base_url, frontend_origin, manager):
     return server
 
 
+def stop_on_parent_exit(stopping):
+    # A private pipe lets the Windows launcher request the same orderly shutdown
+    # as Ctrl+C. A parent crash also closes its write end.
+    try:
+        while os.read(sys.stdin.fileno(), 1):
+            pass
+    finally:
+        stopping.set()
+
+
 def main():
     from local_ai_web_runtime import WebAIRuntime
     parser = argparse.ArgumentParser(description="Run local browser controls for FocusLens AI measurement")
@@ -172,7 +185,8 @@ def main():
     parser.add_argument("--base-url", default="http://127.0.0.1:3000")
     parser.add_argument("--frontend-origin", default="http://localhost:5173")
     parser.add_argument("--state-dir", type=Path)
-    parser.add_argument("--camera", type=int, default=None, help="생략하면 macOS 내장 카메라 자동 선택")
+    parser.add_argument("--camera", type=int, default=None, help="생략하면 내장 카메라 자동 선택")
+    parser.add_argument("--stop-on-stdin-close", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if (args.camera is not None and args.camera < 0) or not 0 < args.port <= 65535:
         parser.error("Invalid camera index or port")
@@ -183,18 +197,19 @@ def main():
         server = create_server("127.0.0.1", args.port, base_url, frontend, manager)
     except OSError:
         parser.exit(1, "Could not bind the local AI port. Check whether the bridge is already running.\n")
-    stopping = False
+    stopping = threading.Event()
 
     def stop(*_args):
-        nonlocal stopping
-        stopping = True
+        stopping.set()
 
     with server:
         server.timeout = 0.5
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
+        if args.stop_on_stdin_close:
+            threading.Thread(target=stop_on_parent_exit, args=(stopping,), daemon=True).start()
         print(f"FocusLens local AI ready on http://127.0.0.1:{server.server_port} for {frontend}", flush=True)
-        while not stopping:
+        while not stopping.is_set():
             server.handle_request()
 
 

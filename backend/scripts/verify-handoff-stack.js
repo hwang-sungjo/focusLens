@@ -140,15 +140,19 @@ async function command(program, args, { env, operation, signal, timeoutMs = 600_
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('Usage: node backend/scripts/verify-handoff-stack.js [--browser | --fe3 [--live] | --fe4 [--live]]');
+    console.log('Usage: node backend/scripts/verify-handoff-stack.js [--browser | --fe3 [--live] | --fe4 [--live] [--launcher]]');
     console.log('Builds a separate local stack, seeds it, checks frontend API contracts, and removes only its own resources.');
     console.log('HTTP mode uses LOCAL_FRONTEND_ORIGIN (default http://localhost:5173). Browser mode uses two temporary loopback ports.');
     return;
   }
   const recoveryMode = args[0] === '--fe4';
-  const bridgeMode = (recoveryMode || args[0] === '--fe3') && (args.length === 1 || (args.length === 2 && args[1] === '--live'));
+  const launcherMode = recoveryMode && args.includes('--launcher');
+  const verifierArgs = args.filter(arg => arg !== '--launcher');
+  const bridgeMode = (recoveryMode || args[0] === '--fe3')
+    && args.length === verifierArgs.length + Number(launcherMode)
+    && (verifierArgs.length === 1 || (verifierArgs.length === 2 && verifierArgs[1] === '--live'));
   const browserMode = bridgeMode || (args.length === 1 && args[0] === '--browser');
-  assert.ok(browserMode || args.length === 0, 'Expected no arguments, --browser, --fe3 [--live], or --fe4 [--live].');
+  assert.ok(browserMode || args.length === 0, 'Expected no arguments, --browser, --fe3 [--live], or --fe4 [--live] [--launcher].');
   const label = recoveryMode ? 'FE-4 isolated product checks' : bridgeMode ? 'FE-3 isolated AI bridge checks'
     : browserMode ? 'FE-2 isolated browser checks' : 'LBE-5 isolated handoff checks';
   const origin = frontendOrigin(browserMode ? await availableBrowserOrigin()
@@ -175,6 +179,7 @@ async function main() {
   let result;
   let failure;
   let apiSummary;
+  let launcherSummary;
   let cleanupFailed = false;
   const progress = value => { stage = value; console.log(JSON.stringify({ stage })); };
   const run = async (program, args, operation, extra = {}) => {
@@ -210,10 +215,17 @@ async function main() {
     const address = await composeRun(['port', 'backend', '3000'], 'Find isolated API port', { timeoutMs: 30_000 });
     assert.match(address, /^127\.0\.0\.1:\d+$/, 'Verification API must bind to an isolated loopback port');
     const verifyEnv = { ...env, LOCAL_VERIFY_URL: `http://${address}` };
+    if (launcherMode) {
+      progress('verify_real_launcher_idle_shutdown_and_restart');
+      const { verifyLauncher } = require('./tests/fe4-launcher.cjs');
+      let bridgeOrigin = await availableBrowserOrigin();
+      while (bridgeOrigin === origin) bridgeOrigin = await availableBrowserOrigin();
+      launcherSummary = await verifyLauncher({ env: verifyEnv, apiOrigin: verifyEnv.LOCAL_VERIFY_URL,
+        origin, bridgeOrigin, signal: controller.signal });
+    }
     progress(recoveryMode ? 'verify_two_minutes_recovery_history_and_accessibility' : bridgeMode ? 'verify_browser_camera_queue_and_report'
       : browserMode ? 'verify_browser_auth_privacy_groups' : 'verify_frontend_cookie_privacy_and_group_contracts');
     const verifier = browserMode ? 'verify-frontend-browser.cjs' : 'verify-frontend-handoff.js';
-    const verifierArgs = bridgeMode ? args : [];
     if (bridgeMode && args.includes('--live')) {
       let previous = '';
       progressTimer = setInterval(async () => {
@@ -224,7 +236,7 @@ async function main() {
       }, 1000);
       progressTimer.unref();
     }
-    const checked = await command(process.execPath, [path.join(__dirname, verifier), ...verifierArgs], {
+    const checked = await command(process.execPath, [path.join(__dirname, verifier), ...(bridgeMode ? verifierArgs : [])], {
       env: verifyEnv, operation: label, signal: controller.signal, timeoutMs: recoveryMode ? 480_000 : browserMode ? 300_000 : 180_000,
     });
     try { apiSummary = publicSummary(JSON.parse(checked.output || checked.diagnostics)); }
@@ -256,6 +268,7 @@ async function main() {
     }
     result = {
       result: label + ' passed', frontend_origin: origin,
+      ...(launcherSummary && { launcher: launcherSummary }),
       migrations, query_views: views, seed_completed: true,
       [browserMode ? 'browser_checks' : 'api_checks']: apiSummary, original_services_untouched: true,
     };

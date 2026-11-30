@@ -90,8 +90,8 @@ Windows AI 단독 실행은 Media Foundation(`CAP_MSMF`)을 사용합니다. Win
 `--list-cameras`는 모델 다운로드·추론·촬영 없이 장치 이름, 번호와 내장 판별 결과를 표시합니다.
 Windows 탐색 의존성은 Windows에서 설치할 때만 추가되며 macOS에는 설치하지 않습니다.
 
-Windows 대응 범위는 `ai/`의 단독 실행 프로그램입니다. 루트 `npm start`의 Windows AI 실행,
-브라우저 세션 연결, 백엔드의 파일 잠금·큐·CLI 인증 저장소는 이번 변경에 포함하지 않습니다.
+Windows x64에서 전체 프로그램을 사용하려면 저장소 루트에서 `npm.cmd start`를 실행합니다.
+브라우저가 인증을 담당하며 측정값은 로컬 SQLite 큐를 거쳐 백엔드에 저장됩니다. 별도 터미널에서 로그인하는 `local:ai -- login`은 macOS 키체인을 사용합니다.
 
 다른 장치를 수동으로 선택하려면 기존처럼 번호를 지정합니다. 이 경우 내장 카메라로 제한하지 않습니다.
 
@@ -99,7 +99,7 @@ Windows 대응 범위는 `ai/`의 단독 실행 프로그램입니다. 루트 `n
 focuslens-ai --camera 1
 ```
 
-macOS 웹 연동(`npm run local:ai:web`)과 CLI 측정(`npm run local:ai -- measure`)도 기본은
+웹 연동(`npm run local:ai:web`)과 macOS CLI 측정(`npm run local:ai -- measure`)도 기본은
 내장 카메라 자동 선택입니다. 측정 시작·이어하기마다 현재 장치 목록을 다시 확인합니다.
 명시적인 수동 선택은 `npm run local:ai:web -- --camera 1`처럼 지정합니다.
 
@@ -115,9 +115,7 @@ python -m focuslens_ai.main
 pytest
 ```
 
-Windows 대응은 현재 Mac에서 Windows API 모의 테스트와 기존 AI 테스트로 확인했습니다.
-Windows 네이티브 실행과 실제 카메라 입력은 아직 검증하지 않았습니다. Windows PC에서는 위 설치 후
-목록 조회, 자동 선택 또는 `--camera` 지정, 미리보기와 `--print-values`, `q`/ESC 종료와 재실행을 확인해야 합니다.
+Mac에서 Windows 장치 탐색은 모의 API로 확인했습니다. Windows x64 네이티브 실행과 실제 웹캠 입력은 실기기 검증 대상으로 남아 있습니다. [Windows 통합 실행과 실측 절차](../docs/frontend-handoff.md#51-windows-x64에서-통합-실행-확인)
 
 ## 환경변수
 

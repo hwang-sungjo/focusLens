@@ -67,6 +67,8 @@ async function main() {
         if (mode === 'live' && ['measurement', 'recovery'].includes(name)) {
           const knownReasons = ['camera_or_local_state_unavailable', 'camera_in_use', 'camera_open_failed',
             'camera_read_failed', 'camera_inference_failed', 'model_unavailable', 'camera_dependencies_unavailable',
+            'builtin_camera_not_found', 'builtin_camera_ambiguous', 'builtin_camera_unsupported',
+            'camera_discovery_unavailable', 'camera_devices_changed',
             'browser_disconnected', 'camera_paused'];
           if (error.capture?.phase === 'paused') failures[name].capture = {
             phase: 'paused', reason: knownReasons.includes(error.capture.reason) ? error.capture.reason : 'unknown',

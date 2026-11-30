@@ -130,7 +130,7 @@ curl --fail http://localhost:3000/health
 
 ### 일반 로컬 서버에 연속 측정 연결
 
-브라우저의 세션 버튼을 사용하려면 API와 프런트를 기동한 뒤, 별도 터미널을 열어 저장소 루트에서 `npm run local:ai:web`을 실행합니다. 이 명령과 `npm run local:ai`는 기본으로 `.local/ai-venv/bin/python`을 선택합니다. 다른 Python 3.11 환경을 쓰려면 `FOCUSLENS_AI_PYTHON`에 실행 파일의 절대 경로를 지정합니다. [최초 설치와 브라우저 측정 절차](frontend-handoff.md)
+브라우저의 세션 버튼을 사용하려면 저장소 루트에서 `npm start`로 API·프런트·AI를 함께 실행합니다. AI만 실행할 때는 `npm run local:ai:web`을 사용합니다. 기본 Python은 Mac에서 `.local/ai-venv/bin/python`, Windows x64에서 `.local/ai-venv/Scripts/python.exe`입니다. 다른 Python 3.11 환경을 쓰려면 `FOCUSLENS_AI_PYTHON`에 실행 파일의 절대 경로를 지정합니다. [최초 설치와 브라우저 측정 절차](frontend-handoff.md)
 
 아래는 CLI로 직접 측정할 때의 절차입니다. `local:ai`는 macOS 키체인을 사용합니다. 두 실행 경로 모두 기존 AI의 카메라·3초 보정·1분 집계를 재사용하고 SQLite 큐를 통해 로그 v2를 전송합니다.
 
@@ -140,7 +140,7 @@ macOS의 카메라는 기본으로 내장 장치를 자동 선택합니다. 아�
 수동 선택은 `npm run local:ai:web -- --camera 1` 또는
 `npm run local:ai -- measure --camera 1`로 지정하며 이 경우 지정 번호를 그대로 사용합니다.
 기존 Python 환경은 해당 실행 파일로 `-m pip install -e './ai[dev]'`를 다시 실행해
-AVFoundation 탐색 의존성과 고정된 OpenCV 버전을 설치합니다. 이 기능은 Windows 지원을 추가하지 않습니다.
+AVFoundation 탐색 의존성과 고정된 OpenCV 버전을 설치합니다. Windows의 브라우저 측정은 WinRT 장치 정보와 Media Foundation으로 카메라를 선택합니다.
 
 ```bash
 # 최초 한 번 설치
