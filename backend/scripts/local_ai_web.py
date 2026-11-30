@@ -172,8 +172,26 @@ def stop_on_parent_exit(stopping):
     # A private pipe lets the Windows launcher request the same orderly shutdown
     # as Ctrl+C. A parent crash also closes its write end.
     try:
-        while os.read(sys.stdin.fileno(), 1):
-            pass
+        fd = sys.stdin.fileno()
+        if os.name == "nt":
+            import _winapi
+            import msvcrt
+
+            # A blocking read on stdin can stall native libraries that inspect
+            # the same Windows pipe when OpenCV/NumPy is first imported.
+            handle = msvcrt.get_osfhandle(fd)
+            while not stopping.is_set():
+                try:
+                    available, _ = _winapi.PeekNamedPipe(handle)
+                    if available:
+                        _winapi.ReadFile(handle, min(available, 4096))
+                        continue
+                except BrokenPipeError:
+                    break
+                stopping.wait(0.2)
+        else:
+            while os.read(fd, 1):
+                pass
     finally:
         stopping.set()
 

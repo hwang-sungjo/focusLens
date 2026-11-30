@@ -7,6 +7,8 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from textwrap import dedent
 from uuid import uuid4
 
 import httpx
@@ -16,6 +18,43 @@ from local_ai_web import create_server
 
 
 class BridgeShutdownTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "uses the native Windows pipe and OpenCV loader")
+    def test_windows_camera_import_finishes_while_parent_pipe_is_open(self):
+        probe = dedent("""
+            import sys
+            import threading
+            from pathlib import Path
+            from local_ai_web import stop_on_parent_exit
+
+            stopping = threading.Event()
+            watcher = threading.Thread(target=stop_on_parent_exit, args=(stopping,))
+            watcher.start()
+            assert not stopping.wait(0.2)
+            import cv2
+            import numpy as np
+            assert cv2.countNonZero(np.ones((2, 2), dtype=np.uint8)) == 4
+            Path(sys.argv[1]).touch()
+            assert stopping.wait(10), "watcher missed EOF"
+            watcher.join(2)
+            assert not watcher.is_alive()
+        """)
+        with TemporaryDirectory() as directory:
+            imported = Path(directory) / "imported"
+            with subprocess.Popen([sys.executable, "-B", "-c", probe, str(imported)],
+                                  cwd=Path(__file__).resolve().parents[1], stdin=subprocess.PIPE) as child:
+                try:
+                    deadline = time.monotonic() + 30
+                    while not imported.exists():
+                        self.assertIsNone(child.poll(), "camera import probe exited before readiness")
+                        if time.monotonic() >= deadline:
+                            self.fail("camera import blocked while the parent pipe was open")
+                        time.sleep(0.05)
+                    child.stdin.close()
+                    self.assertEqual(child.wait(timeout=5), 0)
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+
     def test_parent_pipe_eof_stops_the_running_bridge(self):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))

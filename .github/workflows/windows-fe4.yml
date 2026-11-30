@@ -34,6 +34,7 @@ jobs:
           python -m venv .local/ai-venv
           .\.local\ai-venv\Scripts\python.exe -m pip install --disable-pip-version-check -e ./ai
           .\.local\ai-venv\Scripts\python.exe -c "import cv2, mediapipe; from winrt.windows.devices.enumeration import Panel; print(cv2.__version__, mediapipe.__version__)"
+          .\.local\ai-venv\Scripts\python.exe -B -m unittest discover -s backend/scripts/tests -p test_local_ai_web.py -v
           npm.cmd ci
           npx.cmd playwright-core install chromium
 

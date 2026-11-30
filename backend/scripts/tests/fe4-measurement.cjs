@@ -53,34 +53,6 @@ async function readApi(page, apiOrigin, route, expectedStatus = 200) {
 async function verifyRecovery({ browser, origin, apiOrigin, bridgeOrigin, mode, proxy }) {
   const context = await browser.newContext();
   let directWrites = 0;
-  const polling = { responses: 0, successful: 0, phases: {}, pageErrors: 0 };
-  polling.statusRequests = 0;
-  polling.statusFailures = {};
-  context.on('request', req => {
-    if (req.url() === bridgeOrigin + '/status' && req.method() === 'GET') polling.statusRequests++;
-  });
-  context.on('requestfailed', req => {
-    if (req.url() !== bridgeOrigin + '/status') return;
-    const key = req.failure()?.errorText?.match(/net::ERR_[A-Z_]+/)?.[0] || 'failed';
-    polling.statusFailures[key] = (polling.statusFailures[key] || 0) + 1;
-  });
-  context.on('page', page => page.on('pageerror', () => { polling.pageErrors++; }));
-  context.on('response', async response => {
-    if (response.url() !== bridgeOrigin + '/status' || response.request().method() !== 'GET') return;
-    polling.responses++;
-    polling.lastHttpStatus = response.status();
-    try {
-      const { data, error } = await response.json();
-      if (response.ok()) {
-        polling.successful++;
-        if (['idle','starting','measuring','closing','paused','ended'].includes(data.phase)) {
-          polling.phases[data.phase] = (polling.phases[data.phase] || 0) + 1;
-        }
-        polling.last = { pending: data.pending, failed: data.failed, hasLatest: !!data.latest,
-          preview: data.preview_ready, stage: data.stage, reason: data.error };
-      } else if (/^[a-z_]{1,70}$/.test(error)) polling.error = error;
-    } catch { /* Ignore disposed response bodies. */ }
-  });
   context.on('request', request => {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())
         && /^\/api\/(?:v2\/)?sessions\b/.test(new URL(request.url()).pathname)) directWrites++;
@@ -191,9 +163,6 @@ async function verifyRecovery({ browser, origin, apiOrigin, bridgeOrigin, mode, 
       lost_log_ack: evidence.lost_log_ack, original_payloads_replayed: true, backend_end_requests: evidence.end_requests,
       report_timeline_minutes: report.timeline.length, browser_session_writes: directWrites,
     };
-  } catch (error) {
-    error.polling = polling;
-    throw error;
   } finally {
     await context.close();
   }
