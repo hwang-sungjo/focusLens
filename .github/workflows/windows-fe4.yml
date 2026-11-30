@@ -11,7 +11,6 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 35
     env:
-      DOCKER_HOST: tcp://127.0.0.1:2375
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -49,10 +48,19 @@ jobs:
             throw 'Alpine root filesystem checksum mismatch'
           }
           wsl --import FocusLensDocker (Join-Path $env:RUNNER_TEMP 'focuslens-wsl') $rootfs --version 2
-          wsl -d FocusLensDocker -u root -- apk add --no-cache --repository https://dl-cdn.alpinelinux.org/alpine/v3.22/community docker
+          wsl -d FocusLensDocker -u root -- apk add --no-cache --repository https://dl-cdn.alpinelinux.org/alpine/v3.22/community docker openssl
           $keepAlive = Start-Process wsl.exe -WindowStyle Hidden -PassThru -ArgumentList '-d','FocusLensDocker','--exec','/bin/sleep','3600'
+          $certDir = Join-Path $env:RUNNER_TEMP 'engine-certs'
+          New-Item -ItemType Directory $certDir | Out-Null
+          $share = (wsl -d FocusLensDocker --exec wslpath -u $certDir).Trim()
+          $script = (wsl -d FocusLensDocker --exec wslpath -u (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/engine-tls.sh')).Trim()
+          $ip = (wsl -d FocusLensDocker --exec sh $script $share).Trim()
+          if ($ip -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw 'Missing WSL IPv4 address' }
           $errors = Join-Path $env:RUNNER_TEMP 'dockerd-errors.txt'
-          $daemon = Start-Process wsl.exe -WindowStyle Hidden -PassThru -RedirectStandardError $errors -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'dockerd-output.txt') -ArgumentList '-d','FocusLensDocker','-u','root','--exec','dockerd','--tls=false','--host=unix:///var/run/docker.sock','--host=tcp://127.0.0.1:2375'
+          $daemon = Start-Process wsl.exe -WindowStyle Hidden -PassThru -RedirectStandardError $errors -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'dockerd-output.txt') -ArgumentList '-d','FocusLensDocker','-u','root','--exec','dockerd','--tlsverify','--tlscacert=/root/docker-tls/ca.pem','--tlscert=/root/docker-tls/server.pem','--tlskey=/root/docker-tls/server.key','--host=unix:///var/run/docker.sock',"--host=tcp://${ip}:2376"
+          docker.exe context create focuslens-ci --docker "host=tcp://${ip}:2376,ca=$certDir/ca.pem,cert=$certDir/cert.pem,key=$certDir/key.pem"
+          $env:DOCKER_CONTEXT = 'focuslens-ci'
+          'DOCKER_CONTEXT=focuslens-ci' >> $env:GITHUB_ENV
           $PSNativeCommandUseErrorActionPreference = $false
           for ($i = 0; $i -lt 45; $i++) {
             if ($daemon.HasExited) { break }
@@ -87,6 +95,7 @@ jobs:
             $address = docker.exe port $id 80/tcp
             if ($address -notmatch '^127\.0\.0\.1:\d+$') { throw 'Invalid container loopback binding' }
             curl.exe --fail --silent --show-error --retry 8 --retry-connrefused --retry-delay 1 --max-time 10 --output NUL "http://$address/"
+            node -e "const r=require('node:child_process').spawnSync('docker',['exec',process.argv[1],'echo','focuslens-output'],{encoding:'utf8',stdio:['ignore','pipe','pipe']}); if(r.status!==0 || r.stdout.trim()!=='focuslens-output') throw Error('Windows did not receive container exec stdout')" $id
           } finally {
             docker.exe stop $id
           }
