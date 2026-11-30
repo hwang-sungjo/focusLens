@@ -54,6 +54,19 @@ jobs:
           }
           docker.exe compose version
 
+      - name: Check Compose inputs used by the isolated stack
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:LOCAL_ENV_FILE = Join-Path $env:RUNNER_TEMP 'focuslens-probe.env'
+          Copy-Item backend/.env.local.example $env:LOCAL_ENV_FILE
+          $env:LOCAL_API_PORT = '0'
+          $env:LOCAL_DB_PORT = '0'
+          $env:LOCAL_REDIS_PORT = '0'
+          docker.exe compose -p focuslens-ci-probe --project-directory $env:GITHUB_WORKSPACE -f docker-compose.yml config --quiet
+          docker.exe buildx version
+          docker.exe compose -p focuslens-ci-probe --project-directory $env:GITHUB_WORKSPACE -f docker-compose.yml build --progress plain
+
       - name: Verify a dynamically published port from native Windows
         shell: pwsh
         run: |
@@ -81,4 +94,8 @@ jobs:
 
       - name: Run Windows launcher, recovery and report verification
         shell: pwsh
-        run: npm.cmd run verify:fe4 -- --launcher
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          docker.exe info --format '{{.OSType}}'
+          node -e "const r=require('node:child_process').spawnSync('docker',['compose','version'],{encoding:'utf8'}); console.log(r.status,r.stdout,r.stderr); process.exit(r.status ?? 1)"
+          npm.cmd run verify:fe4 -- --launcher
