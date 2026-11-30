@@ -17,7 +17,9 @@ def fixture_capture(directory, recovery=False):
     """Use real elapsed time and the production calibration, scorer, queue and sender."""
     def capture(on_minute, minutes=0, camera_index=0, stop_event=None,
                 on_event=lambda _event: None, on_preview=None):
+        atomic_json(directory / "fixture-status.json", {"event": "before_cv2"})
         import cv2
+        atomic_json(directory / "fixture-status.json", {"event": "after_cv2"})
         import numpy as np
         from local_ai_camera import ContinuousMinutes, WINDOW_MS
         from focuslens_ai.models import FrameMeasurement
@@ -114,6 +116,9 @@ def main():
         raise ValueError("invalid capture mode")
     recovery = bool(options)
     directory = Path(os.environ["LOCAL_ENV_FILE"]).resolve().parent
+    import faulthandler
+    stack_log = (directory / "fixture-stack.txt").open("w")
+    faulthandler.dump_traceback_later(15, repeat=True, file=stack_log)
     state_root = directory / "fe3-state"
     manager = WebAIRuntime(os.environ["LOCAL_VERIFY_URL"], state_root=state_root,
                            capture=fixture_capture(directory, recovery) if mode == "fixture" else live_capture(directory))

@@ -69,6 +69,12 @@ async function main() {
           try {
             failures[name].fixture = JSON.parse(await fs.readFile(path.join(temporary, 'fixture-status.json'), 'utf8'));
           } catch { failures[name].fixture = 'no completed fixture stage'; }
+          try {
+            const stacks = await fs.readFile(path.join(temporary, 'fixture-stack.txt'), 'utf8');
+            failures[name].threads = stacks.split(/Timeout \(/).at(-1).split('\n')
+              .map(line => line.match(/([^"/\\]+\.py)", line (\d+) in (\w+)/)?.slice(1).join(':') || line.match(/^Thread/)?.[0])
+              .filter(Boolean).slice(0, 55);
+          } catch { failures[name].threads = []; }
         }
         if (mode === 'live' && ['measurement', 'recovery'].includes(name)) {
           const knownReasons = ['camera_or_local_state_unavailable', 'camera_in_use', 'camera_open_failed',

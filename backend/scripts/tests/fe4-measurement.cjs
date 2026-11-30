@@ -54,6 +54,16 @@ async function verifyRecovery({ browser, origin, apiOrigin, bridgeOrigin, mode, 
   const context = await browser.newContext();
   let directWrites = 0;
   const polling = { responses: 0, successful: 0, phases: {}, pageErrors: 0 };
+  polling.statusRequests = 0;
+  polling.statusFailures = {};
+  context.on('request', req => {
+    if (req.url() === bridgeOrigin + '/status' && req.method() === 'GET') polling.statusRequests++;
+  });
+  context.on('requestfailed', req => {
+    if (req.url() !== bridgeOrigin + '/status') return;
+    const key = req.failure()?.errorText?.match(/net::ERR_[A-Z_]+/)?.[0] || 'failed';
+    polling.statusFailures[key] = (polling.statusFailures[key] || 0) + 1;
+  });
   context.on('page', page => page.on('pageerror', () => { polling.pageErrors++; }));
   context.on('response', async response => {
     if (response.url() !== bridgeOrigin + '/status' || response.request().method() !== 'GET') return;
