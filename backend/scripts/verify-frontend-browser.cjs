@@ -64,6 +64,12 @@ async function main() {
         checks[name] = await run({ browser, origin, apiOrigin, bridgeOrigin: companion?.origin, mode, temporary, proxy });
       } catch (error) {
         failures[name] = { type: error.name, location: failureLocation(error) };
+        if (name === 'recovery' && mode === 'fixture') {
+          failures[name].polling = error.polling;
+          try {
+            failures[name].fixture = JSON.parse(await fs.readFile(path.join(temporary, 'fixture-status.json'), 'utf8'));
+          } catch { failures[name].fixture = 'no completed fixture stage'; }
+        }
         if (mode === 'live' && ['measurement', 'recovery'].includes(name)) {
           const knownReasons = ['camera_or_local_state_unavailable', 'camera_in_use', 'camera_open_failed',
             'camera_read_failed', 'camera_inference_failed', 'model_unavailable', 'camera_dependencies_unavailable',

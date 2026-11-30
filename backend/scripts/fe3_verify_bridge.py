@@ -22,14 +22,18 @@ def fixture_capture(directory, recovery=False):
         from local_ai_camera import ContinuousMinutes, WINDOW_MS
         from focuslens_ai.models import FrameMeasurement
 
+        def track(event):
+            atomic_json(directory / "fixture-status.json", {"event": event["event"], "reason": event.get("reason")})
+            on_event(event)
+
         collector = ContinuousMinutes((time_ns() - monotonic_ns()) // 1_000_000,
-                                      on_minute, on_event, minutes)
+                                      on_minute, track, minutes)
         ok, jpeg = cv2.imencode(".jpg", np.zeros((24, 32, 3), dtype=np.uint8))
         if not ok:
             raise RuntimeError("fixture preview encoding failed")
         jpeg = jpeg.tobytes()
         stop = stop_event or Event()
-        on_event({"event": "calibration_started", "duration_ms": 3000})
+        track({"event": "calibration_started", "duration_ms": 3000})
         while not stop.is_set():
             if (directory / "interrupt_fixture_camera").exists():
                 (directory / "interrupt_fixture_camera").unlink()
@@ -42,8 +46,12 @@ def fixture_capture(directory, recovery=False):
             else:
                 gaze = 0.5 if collector.baseline is None else 0.9
                 frame = FrameMeasurement(timestamp_ms, True, gaze, 0.5, 0.1, 0.1, False, 0, 0, 0)
-            if collector.observe(frame):
-                break
+            try:
+                if collector.observe(frame):
+                    break
+            except Exception as error:
+                atomic_json(directory / "fixture-status.json", {"event": "failed", "type": type(error).__name__})
+                raise
             stop.wait(1 / 10)
         assert WINDOW_MS == 60_000
         return collector.finish()
