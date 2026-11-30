@@ -64,6 +64,13 @@ jobs:
           $env:LOCAL_DB_PORT = '0'
           $env:LOCAL_REDIS_PORT = '0'
           docker.exe compose -p focuslens-ci-probe --project-directory $env:GITHUB_WORKSPACE -f docker-compose.yml config --quiet
+          $plugins = Join-Path $env:USERPROFILE '.docker/cli-plugins'
+          New-Item -Force -ItemType Directory $plugins | Out-Null
+          $buildx = Join-Path $plugins 'docker-buildx.exe'
+          curl.exe --fail --silent --show-error --location --retry 3 -o $buildx 'https://github.com/docker/buildx/releases/download/v0.29.1/buildx-v0.29.1.windows-amd64.exe'
+          if ((Get-FileHash $buildx -Algorithm SHA256).Hash -ne '3522d12875b71093a210fdc717c9b4be915d1617d41dd347e6dc3e7f2b99d784') {
+            throw 'Docker Buildx checksum mismatch'
+          }
           docker.exe buildx version
           docker.exe compose -p focuslens-ci-probe --project-directory $env:GITHUB_WORKSPACE -f docker-compose.yml build --progress plain
 
@@ -99,3 +106,15 @@ jobs:
           docker.exe info --format '{{.OSType}}'
           node -e "const r=require('node:child_process').spawnSync('docker',['compose','version'],{encoding:'utf8'}); console.log(r.status,r.stdout,r.stderr); process.exit(r.status ?? 1)"
           npm.cmd run verify:fe4 -- --launcher
+
+      - name: Diagnose isolated Compose startup on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          $env:COMPOSE_PROJECT_NAME = 'focuslens-ci-diagnostic'
+          $env:LOCAL_ENV_FILE = Join-Path $env:RUNNER_TEMP 'focuslens-probe.env'
+          $env:LOCAL_API_PORT = $env:LOCAL_DB_PORT = $env:LOCAL_REDIS_PORT = '0'
+          if (Test-Path $env:LOCAL_ENV_FILE) {
+            try { node backend/scripts/local-up.js }
+            finally { docker.exe compose down --volumes --remove-orphans }
+          }
