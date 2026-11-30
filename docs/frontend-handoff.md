@@ -110,11 +110,19 @@ npm run local:ai:web
 
 ### 5.1 Windows x64에서 통합 실행 확인
 
+새 체크아웃에서 먼저 **카메라 없이 검증**하려면 Docker Desktop의 Linux 컨테이너 엔진을 켠다. 같은 저장소에서 `npm.cmd start`가 실행 중이면 해당 터미널에서 `Ctrl+C`로 종료한다. VS Code에서 저장소 루트를 열고 PowerShell에 다음 명령을 순서대로 입력한다.
+
+```powershell
+npm.cmd ci
+npx.cmd playwright-core install chromium
+npm.cmd run verify:fe4 -- --launcher
+```
+
+마지막 명령은 격리된 Docker 프로젝트에서 실행기를 두 차례 기동·종료하고 고정 입력 두 분의 저장과 리포트를 확인한다. 성공하면 결과에 `FE-4 isolated product checks passed`와 `cleanup_completed: true`가 표시된다. 이어서 웹캠이 달린 PC에서 실측한다.
+
 1. **실행과 카메라 선택.** VS Code에서 저장소 루트를 열고 PowerShell에서 `npm.cmd start`를 실행한다. 준비 완료 뒤 다른 터미널에서 `.\.local\ai-venv\Scripts\python.exe -m focuslens_ai.main --list-cameras`로 장치와 번호를 확인할 수 있다. Windows에서 데스크톱 앱의 카메라 접근을 허용한다. 내장 카메라를 판별할 수 없으면 첫 터미널에서 `Ctrl+C`로 종료한 뒤 목록에서 확인한 번호로 실행한다. 예를 들어 1번이면 `npm.cmd start -- --camera 1`이다.
 2. **실제 2분 측정.** 로그인 후 **학습 세션 → 세션 시작**을 누른다. 미리보기가 선택한 카메라의 영상인지 확인하고, 처음 3초간 정면을 본다. 1분 간격으로 두 번째 점수까지 표시되면 **세션 종료**를 누른다. 카메라 표시등이 꺼지는지 확인한다.
 3. **저장과 재기동.** 리포트에서 두 구간과 평균을 확인한다. 같은 터미널에서 `Ctrl+C`를 누르고 1단계에서 사용한 명령으로 재실행한다. 카메라를 수동으로 선택했다면 같은 `--camera` 번호를 지정한다. 같은 계정에 로그인해 방금 종료한 세션의 리포트를 다시 열고 새 측정을 시작할 수 있으면 실기기 확인이 끝난다.
-
-카메라 없는 Windows x64 PC에서도 Docker, 루트와 프런트 npm 의존성, Playwright Chromium을 준비한 뒤 `npm.cmd run verify:fe4 -- --launcher`로 실행기 재기동과 고정 입력 2분 저장을 확인할 수 있다. 이 검증은 격리된 Docker 프로젝트를 사용한다. 같은 저장소에서 실행 중인 `npm start`를 종료한 뒤 실행한다. 실제 Windows 장치의 권한·미리보기·자동 선택 확인은 위 실측 절차를 따른다.
 
 ## 6. 재검증
 
