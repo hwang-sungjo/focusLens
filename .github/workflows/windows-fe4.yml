@@ -26,7 +26,19 @@ jobs:
           python-version: '3.11'
           architecture: x64
 
-      - name: Start a loopback-only Linux Docker engine in WSL2
+      - name: Prepare Windows dependencies and Chromium
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node -p "process.platform + ' ' + process.arch + ' ' + process.version"
+          python -c "import sys, sysconfig; assert sys.version_info[:2] == (3, 11) and sysconfig.get_platform() == 'win-amd64'"
+          python -m venv .local/ai-venv
+          .\.local\ai-venv\Scripts\python.exe -m pip install --disable-pip-version-check -e ./ai
+          .\.local\ai-venv\Scripts\python.exe -c "import cv2, mediapipe; from winrt.windows.devices.enumeration import Panel; print(cv2.__version__, mediapipe.__version__)"
+          npm.cmd ci
+          npx.cmd playwright-core install chromium
+
+      - name: Verify Windows launcher with the Linux engine in the same runner step
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -38,6 +50,7 @@ jobs:
           }
           wsl --import FocusLensDocker (Join-Path $env:RUNNER_TEMP 'focuslens-wsl') $rootfs --version 2
           wsl -d FocusLensDocker -u root -- apk add --no-cache --repository https://dl-cdn.alpinelinux.org/alpine/v3.22/community docker
+          $keepAlive = Start-Process wsl.exe -WindowStyle Hidden -PassThru -ArgumentList '-d','FocusLensDocker','--exec','/bin/sleep','3600'
           $errors = Join-Path $env:RUNNER_TEMP 'dockerd-errors.txt'
           $daemon = Start-Process wsl.exe -WindowStyle Hidden -PassThru -RedirectStandardError $errors -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'dockerd-output.txt') -ArgumentList '-d','FocusLensDocker','-u','root','--exec','dockerd','--tls=false','--host=unix:///var/run/docker.sock','--host=tcp://127.0.0.1:2375'
           $PSNativeCommandUseErrorActionPreference = $false
@@ -52,12 +65,8 @@ jobs:
             docker.exe version
             throw 'Windows cannot reach the Linux engine on loopback'
           }
-          docker.exe compose version
-
-      - name: Check Compose inputs used by the isolated stack
-        shell: pwsh
-        run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          docker.exe compose version
           $env:LOCAL_ENV_FILE = Join-Path $env:RUNNER_TEMP 'focuslens-probe.env'
           Copy-Item backend/.env.local.example $env:LOCAL_ENV_FILE
           $env:LOCAL_API_PORT = '0'
@@ -73,11 +82,6 @@ jobs:
           }
           docker.exe buildx version
           docker.exe compose -p focuslens-ci-probe --project-directory $env:GITHUB_WORKSPACE -f docker-compose.yml build --progress plain
-
-      - name: Verify a dynamically published port from native Windows
-        shell: pwsh
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
           $id = docker.exe run --detach --rm --publish '127.0.0.1::80' nginx:alpine
           try {
             $address = docker.exe port $id 80/tcp
@@ -86,23 +90,6 @@ jobs:
           } finally {
             docker.exe stop $id
           }
-
-      - name: Prepare Windows dependencies and Chromium
-        shell: pwsh
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          node -p "process.platform + ' ' + process.arch + ' ' + process.version"
-          python -c "import sys, sysconfig; assert sys.version_info[:2] == (3, 11) and sysconfig.get_platform() == 'win-amd64'"
-          python -m venv .local/ai-venv
-          .\.local\ai-venv\Scripts\python.exe -m pip install --disable-pip-version-check -e ./ai
-          .\.local\ai-venv\Scripts\python.exe -c "import cv2, mediapipe; from winrt.windows.devices.enumeration import Panel; print(cv2.__version__, mediapipe.__version__)"
-          npm.cmd ci
-          npx.cmd playwright-core install chromium
-
-      - name: Run Windows launcher, recovery and report verification
-        shell: pwsh
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
           docker.exe info --format '{{.OSType}}'
           node -e "const r=require('node:child_process').spawnSync('docker',['compose','version'],{encoding:'utf8'}); console.log(r.status,r.stdout,r.stderr); process.exit(r.status ?? 1)"
           npm.cmd run verify:fe4 -- --launcher
@@ -111,6 +98,9 @@ jobs:
         if: failure()
         shell: pwsh
         run: |
+          $errors = Join-Path $env:RUNNER_TEMP 'dockerd-errors.txt'
+          if (Test-Path $errors) { Get-Content -Tail 70 $errors }
+          wsl -d FocusLensDocker --exec dmesg | Select-String -Pattern 'out of memory|oom-kill|Killed process|panic|I/O error' | Select-Object -Last 12
           $env:COMPOSE_PROJECT_NAME = 'focuslens-ci-diagnostic'
           $env:LOCAL_ENV_FILE = Join-Path $env:RUNNER_TEMP 'focuslens-probe.env'
           $env:LOCAL_API_PORT = $env:LOCAL_DB_PORT = $env:LOCAL_REDIS_PORT = '0'
