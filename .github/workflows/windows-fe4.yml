@@ -1,0 +1,82 @@
+name: Windows x64 FocusLens verification
+on:
+  push:
+    branches: [verify/windows-x64-fe4-7e24051]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      DOCKER_HOST: tcp://127.0.0.1:2375
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          architecture: x64
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.11'
+          architecture: x64
+
+      - name: Start a loopback-only Linux Docker engine in WSL2
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          wsl --install --no-distribution
+          $rootfs = Join-Path $env:RUNNER_TEMP 'alpine-minirootfs.tar.gz'
+          curl.exe --fail --silent --show-error --location --retry 3 -o $rootfs 'https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64/alpine-minirootfs-3.22.2-x86_64.tar.gz'
+          if ((Get-FileHash $rootfs -Algorithm SHA256).Hash -ne '412454ed98025ad9cd910d13f3d448b184e81502baa83180e89f98d0f13674be') {
+            throw 'Alpine root filesystem checksum mismatch'
+          }
+          wsl --import FocusLensDocker (Join-Path $env:RUNNER_TEMP 'focuslens-wsl') $rootfs --version 2
+          Start-Process wsl.exe -WindowStyle Hidden -ArgumentList '-d','FocusLensDocker','--','sleep','infinity'
+          wsl -d FocusLensDocker -u root -- apk add --no-cache --repository https://dl-cdn.alpinelinux.org/alpine/v3.22/community docker
+          wsl -d FocusLensDocker -u root -- sh -c 'nohup dockerd --tls=false --host=unix:///var/run/docker.sock --host=tcp://127.0.0.1:2375 > /tmp/focuslens-dockerd.log 2>&1 < /dev/null &'
+          $PSNativeCommandUseErrorActionPreference = $false
+          for ($i = 0; $i -lt 45; $i++) {
+            $engine = docker.exe info --format '{{.OSType}}' 2>$null
+            if ($LASTEXITCODE -eq 0 -and $engine -eq 'linux') { break }
+            Start-Sleep -Seconds 2
+          }
+          if ($engine -ne 'linux') {
+            wsl -d FocusLensDocker -- tail -50 /tmp/focuslens-dockerd.log
+            throw 'Windows cannot reach the Linux engine on loopback'
+          }
+          docker.exe compose version
+
+      - name: Verify a dynamically published port from native Windows
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $id = docker.exe run --detach --rm --publish '127.0.0.1::80' nginx:alpine
+          try {
+            $address = docker.exe port $id 80/tcp
+            if ($address -notmatch '^127\.0\.0\.1:\d+$') { throw 'Invalid container loopback binding' }
+            curl.exe --fail --silent --show-error --retry 8 --retry-connrefused --retry-delay 1 --max-time 10 --output NUL "http://$address/"
+          } finally {
+            docker.exe stop $id
+          }
+
+      - name: Prepare Windows dependencies and Chromium
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node -p "process.platform + ' ' + process.arch + ' ' + process.version"
+          python -c "import sys, sysconfig; assert sys.version_info[:2] == (3, 11) and sysconfig.get_platform() == 'win-amd64'"
+          python -m venv .local/ai-venv
+          .\.local\ai-venv\Scripts\python.exe -m pip install --disable-pip-version-check -e ./ai
+          .\.local\ai-venv\Scripts\python.exe -c "import cv2, mediapipe; from winrt.windows.devices.enumeration import Panel; print(cv2.__version__, mediapipe.__version__)"
+          npm.cmd ci
+          npx.cmd playwright-core install chromium
+
+      - name: Run Windows launcher, recovery and report verification
+        shell: pwsh
+        run: npm.cmd run verify:fe4 -- --launcher
