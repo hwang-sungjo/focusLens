@@ -70,7 +70,7 @@ v1은 기존 AI 클라이언트 호환용이다.
 | 로컬 실행 완성 | 로컬 프로그램 실행·복구·인계 | 아래 LBE-1~5 완료 조건 확인 | ✅ LBE-1~5 완료 |
 | 프런트 통합 | 기존 화면·로컬 API·실제 AI 연결 | FE-1~4를 `main`에서 순서대로 검증 | ✅ FE-1~4 완료 |
 | 로컬 시연 | 촬영용 환경 준비와 정상 동작 확인 | 리허설 후 프로그램을 기동하고 로그인 화면 열기 | ✅ 시연-1~4 완료 |
-| Windows x64 로컬 실행 | 단일 명령으로 웹·백엔드·카메라 AI 기동 | 기동·종료·재실행, 실측 2분 저장과 리포트 확인 | 실행기 구현 및 Mac 통합 검증 완료, Windows 장치 검증 대기 |
+| Windows x64 로컬 실행 | 단일 명령으로 웹·백엔드·카메라 AI 기동 | 기동·종료·재실행, 실측 2분 저장과 리포트 확인 | Mac 및 Windows x64 자동 검증 완료, Windows 웹캠 실측 대기 |
 | Phase 5 | 백엔드 배포·운영 | AWS, CI/CD, HTTPS, 모니터링, 복구 절차 검증 | 로컬 프로젝트 범위 밖 |
 
 ### 현재 기준선
@@ -90,7 +90,7 @@ v1은 기존 AI 클라이언트 호환용이다.
 - [x] **2. 단일 명령 연결.** 저장소 루트의 `npm.cmd start`가 Windows x64 Python 3.11 환경을 준비하고, 웹·백엔드·로컬 AI를 함께 기동하도록 연결했다. 카메라·세션·전송 큐의 파일 잠금과 AI 정상 종료를 Windows에 맞췄다.
 - [x] **3. Mac 통합 검증.** `npm run verify:fe4 -- --launcher`에서 격리된 백엔드를 사용해 실행기 기동·브라우저 로그인·인증된 AI 대기 상태·종료·포트 반환을 두 차례 확인했다. 고정 입력으로 60초 간격의 70점과 0점을 생성하고 전송 단절 및 응답 유실을 거친 뒤 SQLite와 PostgreSQL에 원래 기록이 각각 한 번씩 남았다. 종료 리포트는 1건이며 평균은 35점이었다. 로컬 도구 테스트는 Node 55개, Python 85개, AI 테스트는 94개가 통과했다.
 - [x] **3. Windows Git 줄바꿈으로 받은 소스 검증.** Mac에서 `core.autocrlf=true`로 체크아웃하면 DB 초기화 스크립트가 CRLF 때문에 중단되는 문제를 재현했다. 셸 스크립트의 줄바꿈을 LF로 고정하고 새 clone과 기존 checkout의 pull 양쪽에서 확인했다. 새 체크아웃의 격리된 Linux 컨테이너에서 마이그레이션 11개, 조회 뷰 5개, HTTP 요청 109건을 검증했다. 같은 체크아웃에서 Mac의 기존 Python 3.11 환경으로 실행기를 두 차례 기동·종료하고 고정 입력 2분의 저장과 리포트 평균 35점을 확인했다.
-- [ ] **3. Windows x64 환경에서 같은 자동 검증 실행.** VS Code PowerShell에서 `npm.cmd run verify:fe4 -- --launcher`를 실행한다.
+- [x] **3. Windows x64 자동 검증.** GitHub의 Windows Server 2025 x64에서 Node.js 22.23.5, Python 3.11 x64, Chromium과 WSL2의 Linux Docker 엔진으로 `npm.cmd run verify:fe4 -- --launcher`를 통과했다. Windows에서 종료 신호를 기다리던 AI 프로세스가 처음 OpenCV를 불러올 때 멈추는 현상을 수정했고, 브리지 테스트 6개를 통과했다. 실행기 기동·로그인·종료·포트 반환을 두 번 확인했다. 고정 입력으로 60초 간격의 70점과 0점이 생성됐다. 연결 복구와 응답 유실 후 SQLite와 PostgreSQL에서 각 기록을 한 건씩 확인했고 리포트 평균은 35점이었다. [Windows 검증 실행 기록](https://github.com/hwang-sungjo/focusLens/actions/runs/46412844173)
 - [ ] **4. Windows 웹캠 실측.** 장치 접근 권한과 선택, 미리보기, 보정 후 2분 측정, 종료 시 카메라 해제, 재기동 후 같은 리포트 조회와 다음 세션 시작을 확인한다. [Windows 실측 절차](frontend-handoff.md#51-windows-x64에서-통합-실행-확인)
 
 ### Phase 1~4 완료 및 외부 연동 재점검

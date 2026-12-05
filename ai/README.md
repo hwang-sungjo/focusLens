@@ -115,7 +115,7 @@ python -m focuslens_ai.main
 pytest
 ```
 
-Mac에서 Windows 장치 탐색은 모의 API로 확인했습니다. Windows x64 네이티브 실행과 실제 웹캠 입력은 실기기 검증 대상으로 남아 있습니다. [Windows 통합 실행과 실측 절차](../docs/frontend-handoff.md#51-windows-x64에서-통합-실행-확인)
+Windows Server 2025 x64에서 실행기 재기동과 고정 입력 2분의 저장·리포트 검증을 마쳤습니다. Windows 웹캠의 자동 선택, 접근 권한과 미리보기는 실제 장치에서 확인할 항목입니다. [Windows 검증 실행 기록](https://github.com/hwang-sungjo/focusLens/actions/runs/46412844173) · [실측 절차](../docs/frontend-handoff.md#51-windows-x64에서-통합-실행-확인)
 
 ## 환경변수
 
